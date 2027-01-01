@@ -1,0 +1,51 @@
+name: dylibcheck
+description: Check that a Mac app or .dmg will start on other Macs before you release it
+author: aronhrynko-creator
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  path:
+    description: The .app, folder or .dmg to check
+    required: true
+  min-macos:
+    description: Oldest macOS you support, for example 13.0 (default is LSMinimumSystemVersion)
+    default: ""
+  require-arch:
+    description: Architectures the app must have, for example arm64,x86_64
+    default: ""
+  ignore:
+    description: Patterns of files or libraries to skip, one per line
+    default: ""
+  strict:
+    description: Set to true to fail on warnings too
+    default: "false"
+  json-file:
+    description: Also save the JSON report to this file
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: dylibcheck
+      shell: bash
+      # Inputs go through the environment, so they are never read as shell code.
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_MIN_MACOS: ${{ inputs.min-macos }}
+        INPUT_REQUIRE_ARCH: ${{ inputs.require-arch }}
+        INPUT_IGNORE: ${{ inputs.ignore }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_JSON_FILE: ${{ inputs.json-file }}
+      run: |
+        args=(--github)
+        if [ -n "$INPUT_MIN_MACOS" ]; then args+=("--min-macos=$INPUT_MIN_MACOS"); fi
+        if [ -n "$INPUT_REQUIRE_ARCH" ]; then args+=("--require-arch=$INPUT_REQUIRE_ARCH"); fi
+        if [ -n "$INPUT_JSON_FILE" ]; then args+=("--json-file=$INPUT_JSON_FILE"); fi
+        if [ "$INPUT_STRICT" = "true" ]; then args+=(--strict); fi
+        while IFS= read -r pattern; do
+          if [ -n "$pattern" ]; then args+=("--ignore=$pattern"); fi
+        done <<< "$INPUT_IGNORE"
+        # -I: modules are never taken from the checked-out repository.
+        python3 -I "$GITHUB_ACTION_PATH/run.py" "${args[@]}" -- "$INPUT_PATH"
