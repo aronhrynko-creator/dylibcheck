@@ -1,0 +1,78 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  logic:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, python: "3.9" }   # the newest image that still has 3.9
+          - { os: ubuntu-latest, python: "3.x" }
+          - { os: macos-latest, python: "3.x" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: cd tests && python -m unittest -v test_checks test_review test_cli test_action
+        env:
+          PYTHONPATH: ../src
+      # The Python that comes with Apple's developer tools, the one most Mac users have
+      - if: runner.os == 'macOS'
+        run: cd tests && /usr/bin/python3 --version && /usr/bin/python3 -m unittest test_checks test_review test_cli test_action
+        env:
+          PYTHONPATH: ../src
+      - run: python -m pip install . && dylibcheck --version
+
+  # Real programs, real disk images, and a comparison with dyld itself.
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [RealPrograms, SameAnswerAsDyld, DiskImages, SpecialDiskImages]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cd tests && python3 -m unittest -v test_mac.${{ matrix.part }}
+        env:
+          PYTHONPATH: ../src
+          RANDOM_CASES: "200"
+
+  # The action itself, used the way other projects use it.
+  action:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: PYTHONPATH=src python3 tests/make_samples.py samples
+      - name: A good app passes
+        uses: ./
+        with:
+          path: samples/Good.app
+          require-arch: arm64,x86_64
+      - name: A broken app fails
+        id: broken
+        continue-on-error: true
+        uses: ./
+        with:
+          path: samples/PhotoBox.app
+      - run: test "$OUTCOME" = failure
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
